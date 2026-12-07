@@ -3595,6 +3595,7 @@
 
       // Photorealistic Overhead MochiServe Nozzle (`sp-hood` + Emerging Stretching Mochi Frog!)
       const nozzleGroup = new THREE.Group();
+      const nozzleTop = new THREE.Vector3();
       nozzleGroup.position.set(0, STAR_HOME_Y + 1.32, 0.25);
       nozzleGroup.visible = false;
       scene.add(nozzleGroup);
@@ -5776,6 +5777,23 @@
         } else {
           camera.position.copy(orbitPos);
           camera.lookAt(orbitLook);
+        }
+
+        // Leave space above the star for the dispenser while the lever is active.
+        let nozzleZoom = 1;
+        if (nozzleGroup.visible && state.sitPovBlend < 0.1) {
+          camera.updateMatrixWorld();
+          nozzleTop.copy(nozzleGroup.position);
+          nozzleTop.y += 0.98;
+          nozzleTop.project(camera);
+          if (nozzleTop.y > 0) {
+            nozzleZoom = clamp(0.74 * camera.zoom / nozzleTop.y, 0.46, 1);
+          }
+        }
+        const nextZoom = lerp(camera.zoom, nozzleZoom, Math.min(1, dt * 15));
+        if (Math.abs(camera.zoom - nozzleZoom) > 0.001) {
+          camera.zoom = nextZoom;
+          camera.updateProjectionMatrix();
         }
 
         worldPivot.updateMatrixWorld();
