@@ -1576,6 +1576,37 @@
       width: min(84vw, 32rem); text-align: center; line-height: 1.55; color: var(--mochi-cream);
     }
     .without-3d #canvasContainer { display: none; }
+    #giftAlbumBtn {
+      position: fixed; z-index: 22; right: max(14px, env(safe-area-inset-right));
+      top: calc(max(63px, 7vh) + env(safe-area-inset-top)); min-width: 56px;
+      padding-inline: 10px; font: 600 13px var(--font-sans); border-radius: 999px;
+    }
+    #giftAlbumBtn:disabled { opacity: .58; }
+    #giftAlbum {
+      position: fixed; inset: 0; width: min(92vw, 36rem); max-height: 94vh; max-height: 94dvh;
+      margin: auto; padding: 12px; overflow: auto; color: var(--mochi-cream);
+      border: 1px solid rgba(230,207,163,.42); border-radius: 20px; background: #111a1b;
+      box-shadow: 0 18px 64px #0009; touch-action: pan-y;
+    }
+    #giftAlbum::backdrop { background: rgba(5,10,12,.78); }
+    #giftAlbum header, #giftAlbum footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    #giftAlbum h2 { font: 600 18px var(--font-editorial); }
+    #giftAlbum img {
+      display: block; width: 100%; height: min(64vh, 33rem); height: min(64dvh, 33rem);
+      margin: 8px 0; object-fit: contain; background: #090f10; border-radius: 10px;
+    }
+    #giftAlbum button {
+      min-height: 40px; border: 1px solid #e6cfa354; border-radius: 999px;
+      padding: 0 9px; background: #222c2b; color: var(--mochi-cream);
+      font: 500 13px var(--font-sans); cursor: pointer; white-space: nowrap;
+    }
+    #giftCount { color: var(--mochi-yellow); font: 500 13px var(--font-sans); font-variant-numeric: tabular-nums; }
+    #giftStatus {
+      position: fixed; z-index: 60; bottom: max(118px, 17vh); left: 50%; transform: translateX(-50%);
+      width: max-content; max-width: min(88vw, 28rem); padding: 8px 15px; border-radius: 18px;
+      background: #151f20; color: var(--mochi-cream); text-align: center; font-size: 13px;
+    }
+    #giftAlbumBtn[hidden], #giftStatus[hidden] { display: none; }
     button:focus-visible { outline: 2px solid var(--mochi-yellow); outline-offset: 2px; }
     @media (max-width: 680px) {
       #installationIsland { top: calc(8px + env(safe-area-inset-top)); }
@@ -1584,6 +1615,7 @@
         right: max(9px, env(safe-area-inset-right)); gap: 5px;
       }
       #topRightIcons .glass-glyph-btn { width: clamp(30px, 9vw, 38px); height: clamp(30px, 9vw, 38px); flex-shrink: 0; }
+      #giftAlbumBtn { top: calc(101px + env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); height: 37px; }
       #atelierDrawer { top: calc(97px + env(safe-area-inset-top)); max-height: calc(100vh - 113px); max-height: calc(100dvh - 113px); overflow: auto; touch-action: pan-y; }
       #spatialControlDock {
         display: grid; grid-template-columns: max-content max-content; justify-items: center;
@@ -1602,6 +1634,8 @@
       #spatialControlDock .spatial-mode-btn, #spatialControlDock .mood-btn { width: 27px; }
     }
     @media (max-height: 520px) and (orientation: landscape) {
+      #giftAlbumBtn { top: 48px; }
+      #giftAlbum img { height: 57dvh; }
       #topRightIcons { top: 8px; }
       #couturePaletteDock, #dispenserDock { transform: translateY(-48%) scale(.74); }
     }
@@ -1610,6 +1644,19 @@
 <body>
   <div id="canvasContainer"></div>
   <p id="sceneFallback" role="status">正在打开 3D 圣诞树…</p>
+  <button type="button" class="glass-glyph-btn" id="giftAlbumBtn" hidden disabled>相册</button>
+  <p id="giftStatus" role="status" hidden></p>
+  <dialog id="giftAlbum" aria-labelledby="giftTitle">
+    <header><h2 id="giftTitle">圣诞树相册</h2><form method="dialog"><button type="submit">关闭</button></form></header>
+    <img id="giftImage" alt="" />
+    <footer>
+      <button type="button" id="giftPrev">上一张</button>
+      <output id="giftCount" aria-live="polite"></output>
+      <button type="button" id="giftNext">下一张</button>
+      <button type="button" id="giftShare">分享链接</button>
+    </footer>
+  </dialog>
+
   <div id="vignetteOverlay"></div>
   <div id="filmGrainOverlay" aria-hidden="true"></div>
   <canvas id="overlayFxCanvas"></canvas>
@@ -3678,12 +3725,6 @@
       }
 
       const shareParams = new URLSearchParams(location.hash.slice(1));
-      if (shareParams.has("album")) {
-        shareParams.delete("album");
-        const cleanUrl = new URL(location.href);
-        cleanUrl.hash = shareParams.toString();
-        history.replaceState(history.state, "", cleanUrl);
-      }
       const photoFrameCount = 8;
       const photoCards = [];
       const photoHitMeshes = [];
@@ -4724,7 +4765,8 @@
           const reader = new FileReader();
           reader.onload = (ev) => {
             const img = new Image();
-            img.onload = () => {
+            img.onload = async () => {
+              await albumLoad;
               const cvs = document.createElement('canvas');
               cvs.width = 512;
               cvs.height = 512;
@@ -4733,8 +4775,8 @@
               c.drawImage(img, (img.width - side) * 0.5, (img.height - side) * 0.5, side, side, 0, 0, 512, 512);
               const tex = new THREE.CanvasTexture(cvs);
               tex.encoding = THREE.sRGBEncoding;
-              const slot = nextUploadSlot % photoFrameCount;
-              const card = photoCards[slot];
+              const slot = albumPictures.length + nextUploadSlot % photoFrameCount;
+              const card = photoCards[slot] || makePhotoFrame(slot, albumCount + photoFrameCount);
               nextUploadSlot += 1;
               card.photoMat.map.dispose();
               card.photoMat.map = tex;
@@ -4976,6 +5018,137 @@
         if (e.target === postcardModal) postcardModal.classList.remove('open');
       });
 
+      const albumButton = document.getElementById('giftAlbumBtn');
+      const albumDialog = document.getElementById('giftAlbum');
+      const albumImage = document.getElementById('giftImage');
+      const albumStatus = document.getElementById('giftStatus');
+      const albumShare = document.getElementById('giftShare');
+      const albumCount = 9;
+      const albumKeyDigest = '8b96d338e45101c17c822bfc48d51d453fcfb46081c70c3f771efc6ee9fbdb2e';
+      let albumPictures = [];
+      let albumIndex = 0;
+      let noticeTimer;
+
+      function showAlbumNotice(message) {
+        albumStatus.textContent = message;
+        albumStatus.hidden = false;
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => { albumStatus.hidden = true; }, 4400);
+      }
+
+      function clearLegacyAlbumLink() {
+        shareParams.delete('album');
+        const cleanUrl = new URL(location.href);
+        cleanUrl.hash = shareParams.toString();
+        if (cleanUrl.href !== location.href) history.replaceState(history.state, '', cleanUrl);
+      }
+
+      async function initializeAlbum() {
+        const token = shareParams.get('album');
+        if (!token) return;
+        if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+          clearLegacyAlbumLink();
+          return;
+        }
+        const urls = [];
+        try {
+          const bytes = Uint8Array.from(atob(token.replace(/-/g, '+').replace(/_/g, '/') + '='), c => c.charCodeAt(0));
+          const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+          if (Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('') !== albumKeyDigest) {
+            clearLegacyAlbumLink();
+            return;
+          }
+          albumButton.hidden = false;
+          albumButton.textContent = '相册加载中…';
+          const response = await fetch('./photos-v2.bin');
+          if (!response.ok) throw Error('Album download failed');
+          const payload = new Uint8Array(await response.arrayBuffer());
+          const key = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['decrypt']);
+          const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: payload.subarray(0, 12) }, key, payload.subarray(12));
+          const offsets = new DataView(plain);
+          let offset = albumCount * 4;
+          for (let i = 0; i < albumCount; i++) {
+            const end = offset + offsets.getUint32(i * 4);
+            if (end <= offset || end > plain.byteLength) throw Error('Invalid album contents');
+            urls.push(URL.createObjectURL(new Blob([plain.slice(offset, end)], { type: 'image/jpeg' })));
+            offset = end;
+          }
+          if (offset !== plain.byteLength) throw Error('Invalid album size');
+
+          const images = await Promise.all(urls.map(async (url) => {
+            const image = new Image();
+            image.src = url;
+            await image.decode();
+            return image;
+          }));
+          const maps = images.map(image => {
+            const square = document.createElement('canvas');
+            square.width = square.height = 512;
+            const context = square.getContext('2d');
+            context.fillStyle = '#201c18';
+            context.fillRect(0, 0, 512, 512);
+            const scale = 504 / Math.max(image.naturalWidth, image.naturalHeight);
+            const width = image.naturalWidth * scale;
+            const height = image.naturalHeight * scale;
+            context.drawImage(image, (512 - width) / 2, (512 - height) / 2, width, height);
+            const texture = new THREE.CanvasTexture(square);
+            texture.encoding = THREE.sRGBEncoding;
+            return texture;
+          });
+          maps.forEach((texture, index) => {
+            const frame = photoCards[index] || makePhotoFrame(index, albumCount);
+            frame.photoMat.map.dispose();
+            frame.photoMat.map = texture;
+            frame.photoMat.toneMapped = false;
+            frame.photoMat.needsUpdate = true;
+          });
+          albumPictures = images;
+          albumButton.dataset.count = String(albumPictures.length);
+          albumButton.textContent = '相册';
+          albumButton.disabled = false;
+        } catch (_) {
+          urls.forEach(url => URL.revokeObjectURL(url));
+          albumButton.hidden = true;
+          showAlbumNotice('相册暂时打不开，请刷新后重试。');
+        }
+      }
+
+      function showGiftImage() {
+        albumImage.src = albumPictures[albumIndex].src;
+        albumImage.alt = '照片 ' + (albumIndex + 1);
+        document.getElementById('giftCount').textContent = (albumIndex + 1) + ' / ' + albumPictures.length;
+        state.focusedPhotoCard = photoCards[albumIndex];
+      }
+
+      albumButton.addEventListener('click', () => {
+        if (!albumPictures.length) return;
+        wakeUI();
+        setSpatialMode('nebula');
+        showGiftImage();
+        albumDialog.showModal();
+      });
+      albumDialog.addEventListener('close', () => {
+        state.focusedPhotoCard = null;
+        albumButton.focus();
+      });
+      for (const [id, step] of [['giftPrev', -1], ['giftNext', 1]]) {
+        document.getElementById(id).addEventListener('click', () => {
+          albumIndex = (albumIndex + step + albumPictures.length) % albumPictures.length;
+          showGiftImage();
+        });
+      }
+      albumShare.addEventListener('click', async () => {
+        const url = location.href;
+        try {
+          if (navigator.share) { await navigator.share({ title: '奶牛睡衣圣诞树', url }); return; }
+          await navigator.clipboard.writeText(url);
+          albumShare.textContent = '已复制链接';
+        } catch (error) {
+          if (error.name !== 'AbortError') window.prompt('复制完整相册链接', url);
+        }
+      });
+      const albumLoad = initializeAlbum();
+
       // Webcam Hand-Gesture Controller
       const gestureBtn = document.getElementById('gestureToggle');
       const webcamVideo = document.getElementById('webcamVideo');
@@ -5118,7 +5291,7 @@
 
       let pinchDistance = 0;
       container.addEventListener('pointerdown', (e) => {
-        if (!e.isPrimary || pinchDistance) return;
+        if (!e.isPrimary || pinchDistance || albumDialog.open) return;
         wakeUI();
         SoundEngine.unlockAndEnable();
         atelierDrawer.classList.remove('open');
@@ -5366,7 +5539,7 @@
 
       window.addEventListener('keydown', (e) => {
         const tag = (e.target && e.target.tagName) || '';
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || albumDialog.open) return;
         if (e.code === 'Space') {
           e.preventDefault();
           runAnimatedLeverDispense();
